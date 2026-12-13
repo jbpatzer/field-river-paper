@@ -8,6 +8,7 @@ while Hc1*Hc2>0
 end
 
 z0 = fzero(@(z0) H(z0,0,sigma,c,alpha,kappa),[zc1 zc2]);
+
 k = (0:3)*1e-2;
 z = zeros(size(k));
 sol = fsolve(@(z) H2(z,k(1),sigma,c,alpha,kappa),[z0,0],optimset('display','off'));
