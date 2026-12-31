@@ -28,34 +28,28 @@ My(1,2) = 2*My(1,2); My(Ny,Ny-1) = 2*My(Ny,Ny-1);
 
 M = kron(speye(Ny,Ny),Mx) + kron(My,speye(Nx,Nx));
 
-Mbc = spdiags([-3*ones(Nx,1) 4*ones(Nx,1) -ones(Nx,1) zeros(Nx,1)]/2/dy + kappa*[-ones(Nx,1) zeros(Nx,2) ones(Nx,1)],[0 Nx 2*Nx Nxy-1],Nx,Nxy+Nx-1);
-Mbc(1,Nxy) = 0;
+Mbc = spdiags([-3*ones(Nx,1) 4*ones(Nx,1) -ones(Nx,1) zeros(Nx,1)]/2/dy + kappa*[-ones(Nx,1) zeros(Nx,2) ones(Nx,1)],[0 Nx 2*Nx Nxy],Nx,Nxy+Nx);
 
-V = spdiags(c*[ones(Nx-1,1) -ones(Nx-1,1)]/2/dx,[-1 1],Nx-1,Nx-1);
-V(Nx-1,Nx-3:Nx-1) = c*[-3 4 -1]/2/dx;
-V = [spdiags(sigma*ones(Nx-1,1),0,Nx-1,Nxy) V+spdiags(-sigma*ones(Nx-1,1),0,Nx-1,Nx-1)];
+IM = speye(Nxy)-dt2*M; 
+IM = [Mbc; IM(Nx+1:end,:) sparse(Nxy-Nx,Nx)];
 
-IM = speye(Nxy)-dt2*M; IM = [Mbc; IM(Nx+1:end,:) sparse(Nxy-Nx,Nx-1)];
-IV = spdiags(ones(Nx-1,1),Nxy,Nx-1,Nxy+Nx-1)-dt2*V;
+V = [spdiags(sigma*ones(Nx,1),0,Nx,Nxy) spdiags([c*ones(Nx,1)/2/dx -sigma*ones(Nx,1) -c*ones(Nx,1)/2/dx],[-1 0 1],Nx,Nx)];
+IV = spdiags(ones(Nx,1),Nxy,Nx,Nxy+Nx)-dt2*V;
+IV(1,:) = 0; IV(1,Nxy+1:Nxy+2) = [-1 1]/dx; 
+IV(Nx,:) = 0; IV(Nx,Nxy+Nx-1:Nxy+Nx) = [-1 1]/dx; 
 
 dM = decomposition([IM; IV]);
-% 
-% rhsu = u+dt2*M*u; rhsu(1:Nx) = 0;
-% rhs = [rhsu; v+dt2*V*z];
-% 
-% z = dM \ rhs;
-% u = z(1:Nxy); v = z(Nxy+1:end);
 
 switch ictype
     case 1
         x0 = varargin{1}; w1 = varargin{2}; w2 = varargin{3}; u0 = varargin{4}; v0 = varargin{5};
         [~,X] = meshgrid(y,x);
         u = 0.5*u0*(-tanh((X-x0-0.5*w1)/w2)+tanh((X-x0+0.5*w1)/w2));
-        v = 0.5*v0*(-tanh((x(2:end)-x0-0.5*w1)/w2)+tanh((x(2:end)-x0+0.5*w1)/w2))';
+        v = 0.5*v0*(-tanh((x-x0-0.5*w1)/w2)+tanh((x-x0+0.5*w1)/w2))';
     case 2
         x0 = varargin{1}; y0 = varargin{2}; w = varargin{3}; u0 = varargin{4}; 
         [Y,X] = meshgrid(y,x);
-        v = zeros(Nx-1,1);
+        v = zeros(Nx,1);
         u = u0*exp(-((X-x0).^2+(Y-y0).^2)/w);
     otherwise
         error('Incorrect ictype')
@@ -72,15 +66,16 @@ end
 
 while (t<tend)&&(v(end)<1e-6)&&(v(1)<vstop)
 
-    u = 1./(1+(1./u-1)*exp(-dt2));
+    u(Nx+1:end) = 1./(1+(1./u(Nx+1:end)-1)*exp(-dt2));
 
     rhsu = u+dt2*M*u; rhsu(1:Nx) = 0;
     rhs = [rhsu; v+dt2*V*z];
+    rhs(Nxy+1) = 0; rhs(end) = 0;
 
     z = dM \ rhs;
     u = z(1:Nxy); v = z(Nxy+1:end);
 
-    u = 1./(1+(1./u-1)*exp(-dt2));
+    u(Nx+1:end) = 1./(1+(1./u(Nx+1:end)-1)*exp(-dt2));
 
     t = t+dt; tout = tout+dt;
 
@@ -108,6 +103,8 @@ if nargout>2
     else
         cm = []; cp = [];
     end
+else
+    cm = []; cp = [];
 end
 
 if ~isempty(moviefile)
@@ -134,7 +131,7 @@ if y(end)>x(end)/25
     axis image
 end
 subplot(2,1,2)
-plot(x,u(1:Nx),x,u(end-Nx+1:end),x,[0; v],'linewidth',1.8)
+plot(x,u(1:Nx),x,u(end-Nx+1:end),x,v,'linewidth',1.8)
 xlabel('x'),legend('u(x,0,t)','u(x,\alpha,t)','v(x,t)','Interpreter','latex')
 ylim([0 max([1.1 u' v'])])
 title(sprintf('$\\sigma = $ %2.2f, $c = $ %3.2f, $\\alpha = $ %3.2f, $\\kappa$ = %2.2f',sigma,c,y(end),kappa),'interpreter','latex')
@@ -153,7 +150,15 @@ v0 = 0.9; vf = 0.5;
 if vmax<v0
     xp = []; xm = [];
 else
-    pp = spline(x,[0 v']);
-    xm = fzero(@(x) ppval(pp,x)-vf,[x(1) x(k)]);
-    xp = fzero(@(x) ppval(pp,x)-vf,[x(k) x(end)]);
+    pp = spline(x,v');
+    try
+        xm = fzero(@(x) ppval(pp,x)-vf,[x(1) x(k)]);
+    catch
+        xm = 0;
+    end
+    try
+        xp = fzero(@(x) ppval(pp,x)-vf,[x(k) x(end)]);
+    catch
+        xp = 0;
+    end
 end

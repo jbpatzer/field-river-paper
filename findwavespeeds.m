@@ -80,7 +80,7 @@ while F1*F0>0
 end
 
 l = fzero(@(l) F(cp,l,sigma,c,alpha,kappa),1);
-guess(1) = cp; guess(2) = l;
+guess(1) = c; guess(2) = l;
 x = fsolve(@(x) fn(x,sigma,c,alpha,kappa),guess(1:2),options);
 cpTW = x(1); lamp = x(2);
 
