@@ -1,4 +1,4 @@
-function [cp,cm,xp,xm,tf] = IVP2D(sigma,c,alpha,kappa,Lx,Nx,dt,dtout,tend,plotflag,fps,moviefile,vstop,ictype,varargin)
+function [cTW,xf,tf] = IVP2D(sigma,c,alpha,kappa,Lx,Nx,dt,dtout,tend,plotflag,fps,moviefile,findcTW,ictype,varargin)
 
 time = tic;
 warning('off','MATLAB:audiovideo:VideoWriter:mp4FramePadded')
@@ -59,12 +59,21 @@ u = u(:); z = [u; v];
 figure(4),clf
 solplot(u,v,x,y,Nx,Ny,t,kappa,sigma,c,moviefile,vid)
 
-if nargout>2
-    Nf = ceil(Lx/dt/max(2,c));
-    xp = zeros(1,Nf); xm = zeros(1,Nf); tf = zeros(1,Nf); fcount = 1;
+if (findcTW)&&(v(end)>0.1)
+    vstop = [1e-6 1e6];
+else
+    vstop = [1e6 1e-6];
 end
 
-while (t<tend)&&(v(end)<1e-6)&&(v(1)<vstop)
+
+if findcTW
+    Nf = ceil(Lx/dt/max(2,c));
+    xf = zeros(1,Nf); tf = zeros(1,Nf); fcount = 1;
+else
+    cTW = []; xf = []; tf = [];
+end
+
+while (t<tend)&&(v(end)<vstop(2))&&(v(1)<vstop(1))
 
     u(Nx+1:end) = 1./(1+(1./u(Nx+1:end)-1)*exp(-dt2));
 
@@ -85,26 +94,28 @@ while (t<tend)&&(v(end)<1e-6)&&(v(1)<vstop)
         end
         tout = 0;
     end
-    if (nargout>2)&&(t>5)
-        [xp0,xm0] = findfronts(x,v);
-        if ~isempty(xm0)
-            xp(fcount) = xp0; xm(fcount) = xm0; tf(fcount) = t;
-            fcount = fcount+1;
-        end
+    if findcTW
+        pp = spline(x,v);
+        x0 = fzero(@(x) ppval(pp,x)-0.5,[x(1) x(end)]);
+        xf(fcount) = x0; tf(fcount) = t;
+        fcount = fcount+1;
     end
 end
-if nargout>2
-    xp = xp(1:fcount-1); xm = xm(1:fcount-1); tf = tf(1:fcount-1);
+if findcTW
+    xf = xf(1:fcount-1); tf = tf(1:fcount-1);
 
-    Nf = length(xp); Nhalf = ceil(0.5*Nf);
+    Nf = length(xf); Nhalf = ceil(0.5*Nf);
     if Nf>5
-        coeffs = polyfit(tf(Nhalf:Nf),xp(Nhalf:Nf),1); cp = coeffs(1);
-        coeffs = polyfit(tf(Nhalf:Nf),xm(Nhalf:Nf),1); cm = coeffs(1);
-    else
-        cm = []; cp = [];
+        coeffs = polyfit(tf(Nhalf:Nf),xf(Nhalf:Nf),1); 
+        cTW = coeffs(1);
+        figure(3), clf
+        plot(tf,xf,'k',tf,cTW*tf+coeffs(2),'k--','linewidth',1.5)
+        xlabel('$t$','interpreter','latex')
+        ylabel('$x$','interpreter','latex')
+        grid on
+        legend('wavefront position','linear fit','interpreter','latex','location','best')
+        set(gca,'fontsize',18)
     end
-else
-    cm = []; cp = [];
 end
 
 if ~isempty(moviefile)
@@ -124,16 +135,16 @@ title(sprintf('t = %2.2f',t))
 xlabel('x'),ylabel('y')
 grid on
 set(gca,'FontSize',18)
-co = colorbar;
-co.Label.String = 'u';
+% co = colorbar;
+% co.Label.String = 'u';
 clim([0 1])
 if y(end)>x(end)/25
     axis image
 end
 subplot(2,1,2)
-plot(x,u(1:Nx),x,u(end-Nx+1:end),x,v,'linewidth',1.8)
-xlabel('x'),legend('u(x,0,t)','u(x,\alpha,t)','v(x,t)','Interpreter','latex')
-ylim([0 max([1.1 u' v'])])
+plot(x,u(1:Nx),'r',x,u(end-Nx+1:end),'b',x,v,'k','linewidth',1.8)
+xlabel('x'),legend('u(x,0,t)','u(x,\alpha,t)','v(x,t)','Interpreter','latex','location','southwest')
+axis([0 x(end) 0 max([1.1 u' v'])])
 title(sprintf('$\\sigma = $ %2.2f, $c = $ %3.2f, $\\alpha = $ %3.2f, $\\kappa$ = %2.2f',sigma,c,y(end),kappa),'interpreter','latex')
 grid on
 set(gca,'FontSize',18)
@@ -141,24 +152,4 @@ drawnow
 if ~isempty(moviefile)
     figure(4)
     writeVideo(vid,getframe(gcf));
-end
-
-%%
-function [xp,xm] = findfronts(x,v)
-v0 = 0.9; vf = 0.5;
-[vmax,k] = max(v);
-if vmax<v0
-    xp = []; xm = [];
-else
-    pp = spline(x,v');
-    try
-        xm = fzero(@(x) ppval(pp,x)-vf,[x(1) x(k)]);
-    catch
-        xm = 0;
-    end
-    try
-        xp = fzero(@(x) ppval(pp,x)-vf,[x(k) x(end)]);
-    catch
-        xp = 0;
-    end
 end
